@@ -1,0 +1,475 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smart Hospital Token System</title>
+
+<style>
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: Arial, sans-serif;
+  background: #f1f5f9;
+  color: #1e293b;
+}
+
+header {
+  background: #123b66;
+  color: white;
+  padding: 22px;
+  text-align: center;
+}
+
+header p {
+  margin-top: 7px;
+  color: #dbeafe;
+}
+
+.container {
+  max-width: 1050px;
+  margin: 28px auto;
+  padding: 15px;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 15px;
+  margin-bottom: 22px;
+}
+
+.card, .panel {
+  background: white;
+  padding: 20px;
+  border-radius: 12px;
+  box-shadow: 0 3px 12px #0000000d;
+}
+
+.stats h2 {
+  color: #1675c5;
+  font-size: 30px;
+  margin-top: 8px;
+}
+
+.main {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 18px;
+}
+
+h3 {
+  margin-bottom: 17px;
+}
+
+input, select {
+  width: 100%;
+  padding: 12px;
+  margin: 9px 0 15px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  font-size: 15px;
+}
+
+button {
+  padding: 11px 16px;
+  border: none;
+  border-radius: 7px;
+  background: #1675c5;
+  color: white;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+button:hover {
+  background: #105b9c;
+}
+
+.call-btn {
+  background: #15966b;
+  width: 100%;
+  margin-bottom: 15px;
+}
+
+.call-btn:hover {
+  background: #087653;
+}
+
+.current {
+  background: #e0f2fe;
+  padding: 20px;
+  border-radius: 10px;
+  text-align: center;
+  margin-bottom: 18px;
+}
+
+.current h2 {
+  font-size: 36px;
+  color: #0875bd;
+  margin: 10px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th, td {
+  padding: 12px 8px;
+  border-bottom: 1px solid #e2e8f0;
+  text-align: left;
+}
+
+th {
+  background: #f1f5f9;
+}
+
+.history {
+  margin-top: 20px;
+}
+
+.small {
+  color: #64748b;
+  font-size: 13px;
+  margin-top: 10px;
+}
+
+.empty {
+  color: #64748b;
+  text-align: center;
+  padding: 20px;
+}
+
+@media(max-width: 700px) {
+  .main, .stats {
+    grid-template-columns: 1fr;
+  }
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  <h1>Smart Hospital Token System</h1>
+  <p>Patient Queue Management using Circular Queue</p>
+</header>
+
+<div class="container">
+
+  <div class="stats">
+    <div class="card">
+      <p>Waiting Patients</p>
+      <h2 id="waitingCount">0</h2>
+    </div>
+
+    <div class="card">
+      <p>Patients Served</p>
+      <h2 id="servedCount">0</h2>
+    </div>
+
+    <div class="card">
+      <p>Next Token</p>
+      <h2 id="nextToken">101</h2>
+    </div>
+  </div>
+
+  <div class="main">
+
+    <div class="panel">
+      <h3>Patient Registration</h3>
+
+      <label>Patient Name</label>
+      <input id="patientName"
+             type="text"
+             placeholder="Enter patient name">
+
+      <label>Department</label>
+      <select id="department">
+        <option value="General">General Medicine</option>
+        <option value="Dental">Dental</option>
+        <option value="Cardiology">Cardiology</option>
+        <option value="Orthopedic">Orthopedic</option>
+        <option value="ENT">ENT</option>
+      </select>
+
+      <button onclick="registerPatient()">
+        Generate Token
+      </button>
+
+      <p class="small" id="message">
+        Register a patient to generate a token.
+      </p>
+    </div>
+
+    <div class="panel">
+      <h3>Receptionist Dashboard</h3>
+
+      <div class="current">
+        <p>Currently Called Token</p>
+        <h2 id="currentToken">---</h2>
+        <p id="currentName">No patient called yet</p>
+      </div>
+
+      <button class="call-btn" onclick="callNext()">
+        CALL NEXT PATIENT
+      </button>
+
+      <h3>Waiting Queue</h3>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Token</th>
+            <th>Patient</th>
+            <th>Department</th>
+          </tr>
+        </thead>
+        <tbody id="queueTable">
+        </tbody>
+      </table>
+
+      <p class="empty" id="emptyMessage">
+        No patients waiting.
+      </p>
+    </div>
+
+  </div>
+
+  <div class="panel history">
+    <h3>Recently Served Patients</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>Token</th>
+          <th>Patient</th>
+          <th>Department</th>
+        </tr>
+      </thead>
+      <tbody id="historyTable">
+      </tbody>
+    </table>
+    <p class="empty" id="historyEmpty">
+      No patients served yet.
+    </p>
+  </div>
+
+</div>
+
+<script>
+
+// CIRCULAR QUEUE IMPLEMENTATION
+
+class CircularQueue {
+  constructor(capacity) {
+    this.capacity = capacity;
+    this.queue = new Array(capacity);
+    this.front = 0;
+    this.rear = -1;
+    this.size = 0;
+  }
+
+  // ENQUEUE: Add a patient
+  enqueue(patient) {
+    if (this.size === this.capacity) {
+      return false;
+    }
+
+    this.rear =
+      (this.rear + 1) % this.capacity;
+
+    this.queue[this.rear] = patient;
+    this.size++;
+
+    return true;
+  }
+
+  // DEQUEUE: Remove the first patient
+  dequeue() {
+    if (this.isEmpty()) {
+      return null;
+    }
+
+    const patient = this.queue[this.front];
+
+    this.queue[this.front] = undefined;
+
+    this.front =
+      (this.front + 1) % this.capacity;
+
+    this.size--;
+
+    if (this.size === 0) {
+      this.front = 0;
+      this.rear = -1;
+    }
+
+    return patient;
+  }
+
+  // PEEK: View the next patient
+  peek() {
+    if (this.isEmpty()) return null;
+    return this.queue[this.front];
+  }
+
+  isEmpty() {
+    return this.size === 0;
+  }
+
+  getAll() {
+    const patients = [];
+
+    for (let i = 0; i < this.size; i++) {
+      const index =
+        (this.front + i) % this.capacity;
+
+      patients.push(this.queue[index]);
+    }
+
+    return patients;
+  }
+}
+
+// PROJECT VARIABLES
+
+const patientQueue = new CircularQueue(50);
+
+let tokenNumber = 101;
+let servedPatients = [];
+
+// REGISTER A PATIENT
+
+function registerPatient() {
+
+  const name =
+    document.getElementById("patientName").value.trim();
+
+  const department =
+    document.getElementById("department").value;
+
+  const message =
+    document.getElementById("message");
+
+  if (!name) {
+    message.textContent = "Please enter patient name.";
+    return;
+  }
+
+  const patient = {
+    token: tokenNumber,
+    name: name,
+    department: department
+  };
+
+  if (!patientQueue.enqueue(patient)) {
+    message.textContent = "Queue is full!";
+    return;
+  }
+
+  message.textContent =
+    "Token " + tokenNumber + " generated successfully!";
+
+  tokenNumber++;
+
+  document.getElementById("patientName").value = "";
+
+  updateDashboard();
+}
+
+// CALL NEXT PATIENT
+
+function callNext() {
+
+  if (patientQueue.isEmpty()) {
+    alert("No patients waiting!");
+    return;
+  }
+
+  const patient = patientQueue.dequeue();
+
+  servedPatients.unshift(patient);
+
+  document.getElementById("currentToken").textContent =
+    patient.token;
+
+  document.getElementById("currentName").textContent =
+    patient.name + " - " + patient.department;
+
+  updateDashboard();
+}
+
+// UPDATE WEBSITE DISPLAY
+
+function updateDashboard() {
+
+  const patients = patientQueue.getAll();
+
+  document.getElementById("waitingCount").textContent =
+    patientQueue.size;
+
+  document.getElementById("servedCount").textContent =
+    servedPatients.length;
+
+  document.getElementById("nextToken").textContent =
+    patientQueue.peek()?.token ?? "---";
+
+  const queueTable =
+    document.getElementById("queueTable");
+
+  queueTable.innerHTML = "";
+
+  patients.forEach(patient => {
+
+    const row = document.createElement("tr");
+
+    [patient.token, patient.name, patient.department]
+      .forEach(value => {
+        const cell = document.createElement("td");
+        cell.textContent = value;
+        row.appendChild(cell);
+      });
+
+    queueTable.appendChild(row);
+  });
+
+  document.getElementById("emptyMessage").style.display =
+    patients.length ? "none" : "block";
+
+  const historyTable =
+    document.getElementById("historyTable");
+
+  historyTable.innerHTML = "";
+
+  servedPatients.forEach(patient => {
+
+    const row = document.createElement("tr");
+
+    [patient.token, patient.name, patient.department]
+      .forEach(value => {
+        const cell = document.createElement("td");
+        cell.textContent = value;
+        row.appendChild(cell);
+      });
+
+    historyTable.appendChild(row);
+  });
+
+  document.getElementById("historyEmpty").style.display =
+    servedPatients.length ? "none" : "block";
+}
+
+// INITIAL DISPLAY
+
+updateDashboard();
+
+</script>
+
+</body>
+</html>

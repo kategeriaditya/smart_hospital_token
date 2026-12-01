@@ -1,0 +1,434 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smart Hospital Token System</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Arial,sans-serif;background:#f1f5f9;color:#1e293b}
+header{background:#123b66;color:white;padding:24px;text-align:center}
+header p{margin-top:8px;color:#dbeafe}
+.container{max-width:1100px;margin:28px auto;padding:15px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:15px;margin-bottom:20px}
+.card,.panel{background:white;padding:20px;border-radius:12px;box-shadow:0 3px 12px #0000000d}
+.stats h2{font-size:30px;color:#1675c5;margin-top:8px}
+.main{display:grid;grid-template-columns:1fr 1.4fr;gap:18px}
+h3{margin-bottom:16px}
+input,select{width:100%;padding:12px;margin:9px 0 15px;border:1px solid #cbd5e1;border-radius:7px;font-size:15px}
+button{padding:12px 16px;border:0;border-radius:7px;background:#1675c5;color:white;cursor:pointer;font-size:14px}
+button:disabled{opacity:.5;cursor:not-allowed}
+button:hover:not(:disabled){opacity:.85}
+.call-btn{background:#15966b;width:100%;margin-bottom:18px}
+.current{background:#e0f2fe;padding:20px;border-radius:10px;text-align:center;margin-bottom:18px}
+.current h2{font-size:38px;color:#0875bd;margin:10px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:12px 8px;border-bottom:1px solid #e2e8f0;text-align:left}
+th{background:#f1f5f9}
+.history{margin-top:20px}
+.small{color:#64748b;font-size:13px;margin-top:10px}
+.empty{color:#64748b;text-align:center;padding:18px}
+.status{font-size:12px;margin-top:10px}
+.online{color:#087c53}
+.offline{color:#b45309}
+.badge{padding:5px 9px;background:#dcfce7;color:#166534;border-radius:20px}
+@media(max-width:700px){.main,.stats{grid-template-columns:1fr}}
+</style>
+</head>
+
+<body>
+
+<header>
+<h1>Smart Hospital Token System</h1>
+<p>Real-Time Patient Queue Management Using Circular Queue</p>
+</header>
+
+<div class="container">
+
+<div class="stats">
+<div class="card">
+<p>Waiting Patients</p>
+<h2 id="waitingCount">0</h2>
+</div>
+<div class="card">
+<p>Patients Served</p>
+<h2 id="servedCount">0</h2>
+</div>
+<div class="card">
+<p>Next Token</p>
+<h2 id="nextToken">---</h2>
+</div>
+</div>
+
+<div class="main">
+
+<div class="panel">
+<h3>Patient Registration</h3>
+
+<label>Patient Name</label>
+<input id="patientName" maxlength="80"
+placeholder="Enter patient name">
+
+<label>Department</label>
+<select id="department">
+<option value="General">General Medicine</option>
+<option value="Dental">Dental</option>
+<option value="Cardiology">Cardiology</option>
+<option value="Orthopedic">Orthopedic</option>
+<option value="ENT">ENT</option>
+</select>
+
+<button id="registerBtn" onclick="registerPatient()">
+Generate Token
+</button>
+
+<p class="small" id="message">Ready to register patients.</p>
+</div>
+
+<div class="panel">
+<h3>Receptionist Dashboard</h3>
+
+<div class="current">
+<p>Currently Called Token</p>
+<h2 id="currentToken">---</h2>
+<p id="currentName">No patient called yet</p>
+</div>
+
+<button class="call-btn" id="callBtn" onclick="callNext()">
+CALL NEXT PATIENT
+</button>
+
+<h3>Waiting Queue</h3>
+
+<table>
+<thead>
+<tr>
+<th>Token</th>
+<th>Patient</th>
+<th>Department</th>
+</tr>
+</thead>
+<tbody id="queueTable"></tbody>
+</table>
+
+<p class="empty" id="emptyMessage">No patients waiting.</p>
+</div>
+</div>
+
+<div class="panel history">
+<h3>Recently Served Patients</h3>
+<table>
+<thead>
+<tr>
+<th>Token</th>
+<th>Patient</th>
+<th>Department</th>
+</tr>
+</thead>
+<tbody id="historyTable"></tbody>
+</table>
+<p class="empty" id="historyEmpty">No patients served yet.</p>
+</div>
+
+<p class="status offline" id="connection">
+Connecting to shared queue...
+</p>
+
+</div>
+
+<script>
+
+// 1. CONNECT TO SUPABASE
+
+const SUPABASE_URL = "https://ogvxoetuxwbzelilrfai.supabase.co";
+const SUPABASE_KEY = "sb_publishable_oie_9Rr9YraxdzVow1n6CQ_-JnQ6kXJ";
+
+const db = supabase.createClient(
+  SUPABASE_URL,
+  SUPABASE_KEY
+);
+
+// 2. CIRCULAR QUEUE IMPLEMENTATION
+
+class CircularQueue {
+  constructor(capacity) {
+    this.capacity = capacity;
+    this.queue = new Array(capacity);
+    this.front = 0;
+    this.rear = -1;
+    this.size = 0;
+  }
+
+  enqueue(patient) {
+    if (this.size === this.capacity) return false;
+
+    this.rear = (this.rear + 1) % this.capacity;
+    this.queue[this.rear] = patient;
+    this.size++;
+
+    return true;
+  }
+
+  dequeue() {
+    if (this.size === 0) return null;
+
+    const patient = this.queue[this.front];
+    this.queue[this.front] = undefined;
+
+    this.front = (this.front + 1) % this.capacity;
+    this.size--;
+
+    if (this.size === 0) {
+      this.front = 0;
+      this.rear = -1;
+    }
+
+    return patient;
+  }
+
+  peek() {
+    return this.size === 0
+      ? null
+      : this.queue[this.front];
+  }
+
+  getAll() {
+    const result = [];
+
+    for (let i = 0; i < this.size; i++) {
+      result.push(
+        this.queue[(this.front + i) % this.capacity]
+      );
+    }
+
+    return result;
+  }
+}
+
+// 3. SHARED QUEUE DATA
+
+let patientQueue = new CircularQueue(10000);
+let allPatients = [];
+
+// 4. REGISTER PATIENT
+
+async function registerPatient() {
+  const name = document
+    .getElementById("patientName").value.trim();
+
+  const department = document
+    .getElementById("department").value;
+
+  const message = document.getElementById("message");
+  const button = document.getElementById("registerBtn");
+
+  if (!name) {
+    message.textContent = "Please enter patient name.";
+    return;
+  }
+
+  button.disabled = true;
+
+  const { data, error } = await db.rpc(
+    "register_patient",
+    {
+      p_patient_name: name,
+      p_department: department
+    }
+  );
+
+  button.disabled = false;
+
+  if (error) {
+    message.textContent = "Registration failed: " + error.message;
+    return;
+  }
+
+  message.textContent =
+    "Token " + data.token_number + " generated successfully!";
+
+  document.getElementById("patientName").value = "";
+
+  await loadDashboard();
+}
+
+// 5. CALL NEXT PATIENT
+
+async function callNext() {
+  const button = document.getElementById("callBtn");
+
+  button.disabled = true;
+
+  const { data, error } = await db.rpc("call_next_patient");
+
+  button.disabled = false;
+
+  if (error) {
+    alert("Could not call patient: " + error.message);
+    return;
+  }
+
+  if (!data) {
+    alert("No patients waiting!");
+    return;
+  }
+
+  await loadDashboard();
+}
+
+// 6. LOAD SHARED DATABASE RECORDS
+
+async function loadDashboard() {
+
+  const { data, error } = await db
+    .from("patients")
+    .select("*")
+    .order("created_at", { ascending: true })
+    .order("token_number", { ascending: true });
+
+  if (error) {
+    document.getElementById("connection").textContent =
+      "Connection error: " + error.message;
+    document.getElementById("connection").className =
+      "status offline";
+    return;
+  }
+
+  allPatients = data;
+
+  // Rebuild the DSA circular queue from database records
+  patientQueue = new CircularQueue(
+    Math.max(10000, data.length + 1)
+  );
+
+  const waiting = data.filter(
+    p => p.status === "waiting"
+  );
+
+  waiting.forEach(patient => {
+    patientQueue.enqueue(patient);
+  });
+
+  const called = data.filter(
+    p => p.status === "called"
+  );
+
+  const served = data
+    .filter(p => p.status === "served")
+    .sort((a,b) =>
+      new Date(b.called_at) - new Date(a.called_at)
+    );
+
+  // Update statistics
+  document.getElementById("waitingCount").textContent =
+    waiting.length;
+
+  document.getElementById("servedCount").textContent =
+    served.length;
+
+  document.getElementById("nextToken").textContent =
+    patientQueue.peek()?.token_number ?? "---";
+
+  // Current patient
+  const current = called[0];
+
+  document.getElementById("currentToken").textContent =
+    current ? current.token_number : "---";
+
+  document.getElementById("currentName").textContent =
+    current
+      ? current.patient_name + " - " + current.department
+      : "No patient called yet";
+
+  // Render waiting list safely
+  const queueTable = document.getElementById("queueTable");
+  queueTable.innerHTML = "";
+
+  waiting.forEach(patient => {
+    const row = document.createElement("tr");
+
+    [
+      patient.token_number,
+      patient.patient_name,
+      patient.department
+    ].forEach(value => {
+      const cell = document.createElement("td");
+      cell.textContent = value;
+      row.appendChild(cell);
+    });
+
+    queueTable.appendChild(row);
+  });
+
+  document.getElementById("emptyMessage").style.display =
+    waiting.length ? "none" : "block";
+
+  // Render served list
+  const historyTable = document.getElementById("historyTable");
+  historyTable.innerHTML = "";
+
+  served.slice(0, 10).forEach(patient => {
+    const row = document.createElement("tr");
+
+    [
+      patient.token_number,
+      patient.patient_name,
+      patient.department
+    ].forEach(value => {
+      const cell = document.createElement("td");
+      cell.textContent = value;
+      row.appendChild(cell);
+    });
+
+    historyTable.appendChild(row);
+  });
+
+  document.getElementById("historyEmpty").style.display =
+    served.length ? "none" : "block";
+
+  document.getElementById("connection").textContent =
+    "● Connected – Shared queue is up to date";
+
+  document.getElementById("connection").className =
+    "status online";
+}
+
+// 7. REAL-TIME LISTENER
+
+db.channel("hospital-live-queue")
+  .on(
+    "postgres_changes",
+    {
+      event: "*",
+      schema: "public",
+      table: "patients"
+    },
+    () => {
+      loadDashboard();
+    }
+  )
+  .subscribe((status) => {
+    if (status === "SUBSCRIBED") {
+      loadDashboard();
+    }
+
+    if (status === "CHANNEL_ERROR") {
+      document.getElementById("connection").textContent =
+        "Live connection lost. Refresh to reconnect.";
+
+      document.getElementById("connection").className =
+        "status offline";
+    }
+  });
+
+// INITIAL LOAD
+
+loadDashboard();
+
+</script>
+</body>
+</html>
